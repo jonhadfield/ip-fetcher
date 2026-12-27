@@ -14,10 +14,15 @@ import (
 	"gopkg.in/h2non/gock.v1"
 )
 
+const testAuthKey = "test-auth-key"
+
 func TestFetch(t *testing.T) {
 	defer gock.Off()
 
-	u, err := url.Parse(threatfox.DownloadURL)
+	downloadURL, err := threatfox.ExportURL(testAuthKey)
+	require.NoError(t, err)
+
+	u, err := url.Parse(downloadURL)
 	require.NoError(t, err)
 
 	gock.New(fmt.Sprintf("%s://%s", u.Scheme, u.Host)).
@@ -26,6 +31,7 @@ func TestFetch(t *testing.T) {
 		File("testdata/threatfox.json")
 
 	tf := threatfox.New()
+	tf.AuthKey = testAuthKey
 	gock.InterceptClient(tf.Client.HTTPClient)
 
 	doc, err := tf.Fetch()
@@ -65,7 +71,10 @@ func TestProcessDataInvalidJSON(t *testing.T) {
 func TestFetchBadStatus(t *testing.T) {
 	defer gock.Off()
 
-	u, err := url.Parse(threatfox.DownloadURL)
+	downloadURL, err := threatfox.ExportURL(testAuthKey)
+	require.NoError(t, err)
+
+	u, err := url.Parse(downloadURL)
 	require.NoError(t, err)
 
 	gock.New(fmt.Sprintf("%s://%s", u.Scheme, u.Host)).
@@ -73,8 +82,25 @@ func TestFetchBadStatus(t *testing.T) {
 		Reply(http.StatusNotFound)
 
 	tf := threatfox.New()
+	tf.AuthKey = testAuthKey
 	gock.InterceptClient(tf.Client.HTTPClient)
 
 	_, err = tf.Fetch()
+	require.Error(t, err)
+}
+
+func TestFetchRequiresAuthKey(t *testing.T) {
+	tf := threatfox.New()
+
+	_, err := tf.Fetch()
+	require.Error(t, err)
+}
+
+func TestExportURL(t *testing.T) {
+	got, err := threatfox.ExportURL(testAuthKey)
+	require.NoError(t, err)
+	require.Equal(t, "https://threatfox-api.abuse.ch/v2/files/exports/test-auth-key/ip_port_recent.json", got)
+
+	_, err = threatfox.ExportURL("")
 	require.Error(t, err)
 }

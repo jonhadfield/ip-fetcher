@@ -60,6 +60,7 @@ yourself: `Doc.CreationTime`, or `Doc.CreateDate` for Tenable.
 | **OneTrust** | Cookie / web scanner egress prefixes from OneTrust's published `webscanner-ips.txt` list (documented under hosting locations). |
 | **Qualys** | Prefixes announced by Qualys, Inc. (**AS27385**), including the well known `64.39.x` and `69.67.x` blocks. Qualys does not publish one public scanner allowlist — the SOC ranges under Help → About are account-specific — so this feed answers “is this IP in Qualys-owned space?” rather than enumerating every platform SOC scanner. |
 | **Rapid7 InsightAppSec** | Cloud engine IPs by region from Rapid7's InsightAppSec allowlist docs. Required when a WAF would otherwise block DAST scan traffic. |
+| **ThreatFox** | Recent malware C2 ip:port indicators from abuse.ch. File exports need a free Auth-Key from [auth.abuse.ch](https://auth.abuse.ch/); set `THREATFOX_API_KEY` before fetching. |
 
 [^qualys]: Built from prefixes announced by AS27385 via RIPE Stat, not from a Qualys-published scanner file. A match means the address is Qualys-owned; a miss does not rule out a Qualys scan from a platform SOC listed only in your account.
 

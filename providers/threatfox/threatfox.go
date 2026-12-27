@@ -4,10 +4,12 @@ package threatfox
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"time"
 
@@ -22,24 +24,37 @@ const (
 	FullName  = "abuse.ch ThreatFox"
 	HostType  = "threat"
 	SourceURL = "https://threatfox.abuse.ch/"
-	// DownloadURL returns recent ip:port indicators as a JSON object keyed by
-	// IOC id. Hosts are extracted for prefix output; the upstream document is
-	// what the publisher commits so malware metadata is preserved.
-	DownloadURL = "https://threatfox.abuse.ch/export/json/ip-port/recent/"
+	// ExportBaseURL is the authenticated ThreatFox file-export root. The
+	// Auth-Key is a path segment, matching abuse.ch's post-October 2026 URLs.
+	ExportBaseURL = "https://threatfox-api.abuse.ch/v2/files/exports"
+	// ExportFile is the recent ip:port JSON export. It regenerates every five
+	// minutes and keeps the same object-keyed IOC document as the retired
+	// unauthenticated URL.
+	ExportFile = "ip_port_recent.json"
 )
 
 type ThreatFox struct {
 	Client      *retryablehttp.Client
 	DownloadURL string
+	AuthKey     string
 	Timeout     time.Duration
 }
 
 func New() ThreatFox {
 	return ThreatFox{
-		DownloadURL: DownloadURL,
-		Client:      web.NewHTTPClientWithLogger(),
-		Timeout:     web.DefaultRequestTimeout,
+		Client:  web.NewHTTPClientWithLogger(),
+		Timeout: web.DefaultRequestTimeout,
 	}
+}
+
+// ExportURL returns the authenticated download URL for the recent ip:port JSON
+// export. The Auth-Key is path-escaped so it cannot change the URL structure.
+func ExportURL(authKey string) (string, error) {
+	if authKey == "" {
+		return "", errors.New("threatfox Auth-Key is required")
+	}
+
+	return url.JoinPath(ExportBaseURL, url.PathEscape(authKey), ExportFile)
 }
 
 // RawIOC is one indicator in the upstream export.
@@ -70,19 +85,28 @@ type Doc struct {
 	IPv6Prefixes []netip.Prefix `json:"ipv6_prefixes" yaml:"ipv6_prefixes"`
 }
 
-func (t *ThreatFox) FetchData() ([]byte, http.Header, int, error) {
-	if t.DownloadURL == "" {
-		t.DownloadURL = DownloadURL
+func (t *ThreatFox) downloadURL() (string, error) {
+	if t.DownloadURL != "" {
+		return t.DownloadURL, nil
 	}
 
-	data, headers, status, err := web.Request(t.Client, t.DownloadURL, http.MethodGet, nil, nil, t.Timeout)
+	return ExportURL(t.AuthKey)
+}
+
+func (t *ThreatFox) FetchData() ([]byte, http.Header, int, error) {
+	downloadURL, err := t.downloadURL()
+	if err != nil {
+		return nil, nil, 0, err
+	}
+
+	data, headers, status, err := web.Request(t.Client, downloadURL, http.MethodGet, nil, []string{t.AuthKey}, t.Timeout)
 	if err != nil {
 		return nil, headers, status, err
 	}
 
 	if status >= http.StatusBadRequest {
 		return nil, headers, status,
-			fmt.Errorf("failed to download threatfox indicators from %s. http status code: %d", t.DownloadURL, status)
+			fmt.Errorf("failed to download threatfox indicators from %s. http status code: %d", web.MaskSecrets(downloadURL, []string{t.AuthKey}), status)
 	}
 
 	return data, headers, status, nil
